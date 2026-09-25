@@ -851,6 +851,8 @@ async def get_stats(user_id: str = Depends(verify_token)):
 
 if __name__ == "__main__":
     import uvicorn
+import utils.transport
+import utils.session
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
 
 # DO NOT run uvicorn manually
