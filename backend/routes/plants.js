@@ -2,23 +2,33 @@ const express = require('express');
 const router = express.Router();
 const auth = require('../middleware/auth');
 const User = require('../models/User');
+const { ensureWallet, computeNextStreakMilestone } = require('../services/moodCoinsService');
 
 // @route   GET api/plants/growth
-// @desc    Get user's plant growth status
+// @desc    Get user's plant growth status and MoodCoins streak milestone progress
 // @access  Private
 router.get('/growth', auth, async (req, res) => {
     try {
-        const user = await User.findById(req.user.id).select('streak');
+        const [user, wallet] = await Promise.all([
+            User.findById(req.user.id).select('streak'),
+            ensureWallet(req.user.id),
+        ]);
 
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
 
-        // Return the plant level and streak details
+        const streakCount = user.streak?.count || 0;
+        const claimedStreakMilestones = wallet.claimedStreakMilestones || [];
+        const milestoneInfo = computeNextStreakMilestone(streakCount, claimedStreakMilestones);
+
+        // Return the plant level, streak details, and MoodCoins milestone info
         res.json({
-            plantLevel: user.streak.plantLevel || 'sprout',
-            streakCount: user.streak.count || 0,
-            lastCheckIn: user.streak.lastCheckIn
+            plantLevel: user.streak?.plantLevel || 'sprout',
+            streakCount,
+            lastCheckIn: user.streak?.lastCheckIn || null,
+            claimedStreakMilestones,
+            ...milestoneInfo,
         });
     } catch (err) {
         console.error('Error fetching plant growth:', err);

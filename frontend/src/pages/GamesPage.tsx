@@ -32,7 +32,7 @@ const GamesPage = () => {
   const fetchLatestMood = async () => {
     try {
       setLoading(true);
-      const response = await api.get("/api/mood/history?limit=1");
+      const response = await api.get("/mood/history?limit=1");
       
       if (response.data && response.data.length > 0) {
         const mood = response.data[0];
@@ -80,33 +80,33 @@ const GamesPage = () => {
     }
   };
 
-  const awardTokens = async (amount: number, game: string) => {
+  const awardMoodCoins = async (game: string) => {
     try {
-      await api.post("/api/tokens", {
-        amount,
-        type: "earned",
-        source: "community",
-        description: `Completed ${game} game`
+      const response = await api.post("/rewards/earn", {
+        activityType: "WELLNESS_GAME",
+        gameType: game,
+        completed: true,
       });
-      
-      toast({
-        title: "Tokens Earned!",
-        description: `You earned ${amount} tokens for playing the ${game} game.`,
-      });
+
+      if (response.data?.awarded) {
+        window.dispatchEvent(new Event("moodcoins:updated"));
+        toast({
+          title: `+${response.data.amount} MoodCoins Earned!`,
+          description: `You earned ${response.data.amount} MC for completing the ${game} wellness game.`,
+        });
+      } else {
+        toast({
+          title: "Game Completed!",
+          description: response.data?.message || "Daily wellness game MoodCoins already claimed today.",
+        });
+      }
     } catch (error) {
-      console.error("Error awarding tokens:", error);
+      console.error("Error awarding MoodCoins:", error);
     }
   };
 
-  const handleGameComplete = (game: string, score?: number) => {
-    // Award tokens based on game and score
-    let tokensToAward = 5; // Base amount
-    
-    if (score && score > 80) {
-      tokensToAward += 3; // Bonus for high score
-    }
-    
-    awardTokens(tokensToAward, game);
+  const handleGameComplete = (game: string, _score?: number) => {
+    awardMoodCoins(game);
   };
 
   return (

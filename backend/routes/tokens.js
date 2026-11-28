@@ -1,90 +1,47 @@
-
 const express = require('express');
 const router = express.Router();
 const auth = require('../middleware/auth');
-const User = require('../models/User');
-const Token = require('../models/Token');
+const MoodTransaction = require('../models/MoodTransaction');
+const { ensureWallet } = require('../services/moodCoinsService');
 
 // @route   GET api/tokens
-// @desc    Get user's token history
+// @desc    Get user's MoodCoins transaction history (legacy compatibility route)
 // @access  Private
 router.get('/', auth, async (req, res) => {
   try {
-    const tokens = await Token.find({ user: req.user.id })
+    const transactions = await MoodTransaction.find({ userId: req.user.id })
       .sort({ createdAt: -1 });
-    
-    res.json(tokens);
+    res.json(transactions);
   } catch (err) {
     console.error('Error fetching token history:', err);
     res.status(500).json({ message: 'Error fetching token history' });
   }
 });
 
-// @route   POST api/tokens
-// @desc    Add tokens to user (for activities like games)
+// @route   GET api/tokens/balance
+// @desc    Get user's MoodCoins balance (legacy compatibility route)
 // @access  Private
-router.post('/', auth, async (req, res) => {
+router.get('/balance', auth, async (req, res) => {
   try {
-    const { amount, type, source, description } = req.body;
-    
-    if (!amount || !type || !source || !description) {
-      return res.status(400).json({ message: 'All fields are required' });
-    }
-    
-    if (type !== 'earned' && type !== 'spent') {
-      return res.status(400).json({ message: 'Type must be either earned or spent' });
-    }
-    
-    // Find user and update token balance
-    const user = await User.findById(req.user.id);
-    
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-    
-    // Initialize tokens object if it doesn't exist
-    if (!user.tokens) {
-      user.tokens = {
-        balance: 0,
-        lifetime: 0,
-        lastUpdated: new Date()
-      };
-    }
-    
-    // Update token balance
-    if (type === 'earned') {
-      user.tokens.balance += amount;
-      user.tokens.lifetime += amount;
-    } else {
-      // Don't allow negative balance
-      if (user.tokens.balance < amount) {
-        return res.status(400).json({ message: 'Insufficient token balance' });
-      }
-      user.tokens.balance -= amount;
-    }
-    
-    user.tokens.lastUpdated = new Date();
-    await user.save();
-    
-    // Create token transaction record
-    const newToken = new Token({
-      user: req.user.id,
-      amount,
-      type,
-      source,
-      description
-    });
-    
-    const token = await newToken.save();
-    
+    const wallet = await ensureWallet(req.user.id);
     res.json({
-      token,
-      newBalance: user.tokens.balance
+      balance: wallet.balance,
+      lifetime: wallet.lifetimeEarned,
+      lifetimeRedeemed: wallet.lifetimeRedeemed,
     });
   } catch (err) {
-    console.error('Error updating tokens:', err);
-    res.status(500).json({ message: 'Error updating tokens' });
+    console.error('Error fetching token balance:', err);
+    res.status(500).json({ message: 'Error fetching token balance' });
   }
+});
+
+// @route   POST api/tokens
+// @desc    Disabled direct client-side token minting; use /api/rewards/earn instead
+// @access  Private
+router.post('/', auth, async (req, res) => {
+  return res.status(403).json({
+    message: 'Direct client token updates are disabled. Rewards are verified server-side via /api/rewards/earn.',
+  });
 });
 
 module.exports = router;

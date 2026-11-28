@@ -44,7 +44,7 @@ const CheckInPage = () => {
     setIsSubmitting(true);
     
     try {
-      await api.post('/mood/check-in', {
+      const response = await api.post('/mood/check-in', {
         mood: analysis.mood,
         moodScore: analysis.score,
         energyLevel: analysis.energy,
@@ -53,10 +53,17 @@ const CheckInPage = () => {
         sentimentScore: analysis.sentimentScore,
         method: 'voice'
       });
+
+      const bonus = response.data?.moodCoinsAwarded;
+      if (bonus?.amount > 0) {
+        window.dispatchEvent(new Event("moodcoins:updated"));
+      }
       
       toast({
         title: "Check-in recorded",
-        description: "Your mood has been logged successfully. Check your recommendations!",
+        description: bonus?.amount > 0
+          ? `Mood logged! Streak bonus earned: +${bonus.amount} MC!`
+          : "Your mood has been logged successfully. Check your recommendations!",
       });
       
       // Navigate to dashboard after successful check-in
@@ -93,7 +100,7 @@ const CheckInPage = () => {
       });
       
       // Then, save the check-in
-      await api.post('/mood/check-in', {
+      const checkInResponse = await api.post('/mood/check-in', {
         mood: analysisResponse.data.mood,
         moodScore: moodScore,
         energyLevel: energyLevel,
@@ -103,10 +110,17 @@ const CheckInPage = () => {
         method: 'text',
         text: textInput
       });
+
+      const bonus = checkInResponse.data?.moodCoinsAwarded;
+      if (bonus?.amount > 0) {
+        window.dispatchEvent(new Event("moodcoins:updated"));
+      }
       
       toast({
         title: "Check-in recorded",
-        description: "Your mood has been logged successfully. Check your recommendations!",
+        description: bonus?.amount > 0
+          ? `Mood logged! Streak bonus earned: +${bonus.amount} MC!`
+          : "Your mood has been logged successfully. Check your recommendations!",
       });
       
       // Navigate to dashboard after successful check-in

@@ -4,13 +4,16 @@ const router = express.Router();
 const auth = require('../middleware/auth');
 const CheckIn = require('../models/CheckIn');
 const User = require('../models/User');
-const Token = require('../models/Token');
 const { storage } = require('../config/cloudinary');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const axios = require('axios');
 const FormData = require('form-data'); // Ensure FormData is required in this scope if not already globally available or use 'form-data' package
+const {
+  getServerDateKey,
+  evaluateStreakMilestones,
+} = require('../services/moodCoinsService');
 
 // Configure multer for audio uploads using Cloudinary
 const upload = multer({
@@ -141,40 +144,30 @@ router.post('/check-in', auth, async (req, res) => {
     // Save check-in
     const checkIn = await newCheckIn.save();
 
-    // Update user streak
+    // Update user streak using consistent server-side date policy
     const user = await User.findById(req.user.id);
+    const now = new Date();
 
-    let tokensToAward = 0;
-    let tokenDescription = '';
-
-    // Check if this is the first check-in ever
-    if (!user.streak.lastCheckIn) {
-      user.streak.count = 1;
-      user.streak.lastCheckIn = new Date();
-      user.streak.plantLevel = 'sprout';
-
-      // Award tokens for first check-in
-      tokensToAward = 10;
-      tokenDescription = 'First check-in';
+    if (!user.streak || !user.streak.lastCheckIn) {
+      user.streak = {
+        count: 1,
+        lastCheckIn: now,
+        plantLevel: 'sprout',
+      };
     } else {
-      const lastCheckIn = new Date(user.streak.lastCheckIn);
-      const today = new Date();
+      const lastDateKey = getServerDateKey(new Date(user.streak.lastCheckIn));
+      const todayDateKey = getServerDateKey(now);
 
-      // Reset date time parts to compare just the dates
-      lastCheckIn.setHours(0, 0, 0, 0);
-      today.setHours(0, 0, 0, 0);
-
-      // Calculate days between check-ins
-      const diffTime = Math.abs(today - lastCheckIn);
-      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+      const lastMidnightUtc = new Date(`${lastDateKey}T00:00:00.000Z`);
+      const todayMidnightUtc = new Date(`${todayDateKey}T00:00:00.000Z`);
+      const diffDays = Math.round((todayMidnightUtc - lastMidnightUtc) / (1000 * 60 * 60 * 24));
 
       if (diffDays === 0) {
         // Already checked in today, don't increment streak
       } else if (diffDays === 1) {
         // Consecutive day, increment streak
-        const oldStreak = user.streak.count;
         user.streak.count += 1;
-        user.streak.lastCheckIn = new Date();
+        user.streak.lastCheckIn = now;
 
         // Update plant level based on streak count
         if (user.streak.count >= 14) {
@@ -186,85 +179,49 @@ router.post('/check-in', auth, async (req, res) => {
         } else {
           user.streak.plantLevel = 'sprout';
         }
-
-        // Award tokens based on streak milestones
-        if (user.streak.count === 3) {
-          tokensToAward = 15;
-          tokenDescription = '3-day streak milestone';
-        } else if (user.streak.count === 7) {
-          tokensToAward = 25;
-          tokenDescription = '7-day streak milestone';
-        } else if (user.streak.count === 14) {
-          tokensToAward = 50;
-          tokenDescription = '14-day streak milestone';
-        } else if (user.streak.count === 30) {
-          tokensToAward = 100;
-          tokenDescription = '30-day streak milestone';
-        } else {
-          // Regular streak day
-          tokensToAward = 5;
-          tokenDescription = `Day ${user.streak.count} streak`;
-        }
       } else {
-        // Streak broken, reset to 1
+        // Streak broken: reset streak to 1, never remove previously earned MoodCoins
         user.streak.count = 1;
-        user.streak.lastCheckIn = new Date();
+        user.streak.lastCheckIn = now;
         user.streak.plantLevel = 'sprout';
-
-        // Small consolation award for coming back
-        tokensToAward = 2;
-        tokenDescription = 'Returned for check-in';
       }
-    }
-
-    // Update token balance if tokens were awarded
-    if (tokensToAward > 0) {
-      // Initialize tokens object if it doesn't exist
-      if (!user.tokens) {
-        user.tokens = {
-          balance: 0,
-          lifetime: 0,
-          lastUpdated: new Date()
-        };
-      }
-
-      user.tokens.balance += tokensToAward;
-      user.tokens.lifetime += tokensToAward;
-      user.tokens.lastUpdated = new Date();
-
-      // Create token transaction record
-      const newToken = new Token({
-        user: req.user.id,
-        amount: tokensToAward,
-        type: 'earned',
-        source: 'streak',
-        description: tokenDescription
-      });
-
-      await newToken.save();
     }
 
     await user.save();
 
+    // Evaluate MoodCoins 5-day (25 MC) and 10-day (50 MC) streak milestones
+    const { awardedMilestones, wallet } = await evaluateStreakMilestones(
+      req.user.id,
+      user.streak.count
+    );
+    const totalBonusCoins = awardedMilestones.reduce((sum, item) => sum + item.amount, 0);
+
     // Request personalized recommendations based on mood analysis
-    axios.post(`${process.env.AI_SERVICE_URL}/generate-recommendations`, {
-      userId: req.user.id,
-      mood,
-      moodScore,
-      energyLevel,
-      emotionalState,
-      detectedEmotions
-    }, {
-      headers: { 'Authorization': req.header('Authorization') }
-    }).catch(err => console.error('Error generating recommendations:', err));
+    if (process.env.AI_SERVICE_URL) {
+      axios.post(`${process.env.AI_SERVICE_URL}/generate-recommendations`, {
+        userId: req.user.id,
+        mood,
+        moodScore,
+        energyLevel,
+        emotionalState,
+        detectedEmotions
+      }, {
+        headers: { 'Authorization': req.header('Authorization') }
+      }).catch(err => console.error('Error generating recommendations:', err));
+    }
 
     res.json({
       checkIn,
       streak: user.streak,
-      tokensAwarded: tokensToAward > 0 ? {
-        amount: tokensToAward,
-        reason: tokenDescription,
-        newBalance: user.tokens.balance
+      moodCoinsAwarded: awardedMilestones.length > 0 ? {
+        amount: totalBonusCoins,
+        milestones: awardedMilestones,
+        newBalance: wallet.balance,
+      } : null,
+      tokensAwarded: awardedMilestones.length > 0 ? {
+        amount: totalBonusCoins,
+        reason: awardedMilestones.map(m => m.description).join(', '),
+        newBalance: wallet.balance,
       } : null
     });
   } catch (err) {

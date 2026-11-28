@@ -10,7 +10,10 @@ interface PlantGrowthData {
   streakCount: number;
   plantLevel: 'seed' | 'sprout' | 'leaf' | 'flower' | 'tree';
   lastCheckIn: string | null;
-  nextLevelAt: number;
+  nextLevelAt?: number;
+  nextMilestone?: number | null;
+  rewardCoins?: number;
+  daysRemaining?: number;
 }
 
 interface PlantGrowthTrackerProps {
@@ -127,6 +130,16 @@ export function PlantGrowthTracker() {
               <span>{calculateProgress()}%</span>
             </div>
             <Progress value={calculateProgress()} className="h-2" />
+          </div>
+
+          <div className="w-full mt-3 rounded-md bg-wellness-yellow/10 px-3 py-2 text-xs text-center text-gray-700">
+            {plantData.nextMilestone ? (
+              <span>
+                Next MoodCoins milestone: <strong>{plantData.nextMilestone}-day streak</strong> (+{plantData.rewardCoins} MC)
+              </span>
+            ) : (
+              <span>5-day &amp; 10-day MoodCoins streak bonuses unlocked!</span>
+            )}
           </div>
           
           {plantData.lastCheckIn && (

@@ -19,6 +19,14 @@ interface DashboardStats {
   currentMood: string | null;
   completedJournals: number;
   tokenBalance?: number;
+  moodCoins?: {
+    balance: number;
+    lifetimeEarned: number;
+    lifetimeRedeemed: number;
+    nextMilestone: number | null;
+    rewardCoins: number;
+    daysRemaining: number;
+  };
 }
 
 const DashboardPage = () => {
@@ -123,10 +131,16 @@ const DashboardPage = () => {
             
             <div className="bg-wellness-yellow/10 rounded-lg p-5 flex flex-col justify-between">
               <div>
-                <h3 className="text-lg font-semibold text-wellness-yellow-dark">Token Balance</h3>
+                <h3 className="text-lg font-semibold text-wellness-yellow-dark">MoodCoins Balance</h3>
                 <p className="text-3xl font-bold mt-2 flex items-center">
-                  {stats.tokenBalance || 0}
+                  {stats.moodCoins?.balance ?? stats.tokenBalance ?? 0}
+                  <span className="ml-1.5 text-base font-semibold text-wellness-yellow-dark">MC</span>
                   <Coins className="ml-2 h-5 w-5 text-wellness-yellow" />
+                </p>
+                <p className="mt-1 text-xs text-gray-600">
+                  {stats.moodCoins
+                    ? `Earned: ${stats.moodCoins.lifetimeEarned} MC • Redeemed: ${stats.moodCoins.lifetimeRedeemed} MC`
+                    : "Earn MC from daily journals, games & streaks"}
                 </p>
               </div>
               <Button 
@@ -136,7 +150,7 @@ const DashboardPage = () => {
                 className="mt-2 self-start"
               >
                 <Coins className="mr-2 h-4 w-4" />
-                View Rewards
+                Rewards Store
               </Button>
             </div>
             

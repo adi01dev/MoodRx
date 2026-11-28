@@ -29,25 +29,10 @@ app.use('/api/journal', require('./routes/journal'));
 app.use('/api/dashboard', require('./routes/dashboard'));
 app.use('/api/community', require('./routes/community'));
 app.use('/api/tokens', require('./routes/tokens'));
+app.use('/api/rewards', require('./routes/rewards'));
 app.use('/api/plants', require('./routes/plants'));
 const groupRoutes = require("./routes/group.js");
 app.use("/api", groupRoutes);
-
-
-
-// Connect to MongoDB
-mongoose.connect(process.env.MONGO_URI)
-  .then(() => {
-    console.log('MongoDB connected');
-
-    // Optional: Run seed script if specified
-    if (process.env.SEED_DATA === 'true') {
-      require('./scripts/seedData');
-    }
-  })
-  .catch(err => console.error('MongoDB connection error:', err));
-
-
 
 // Error handling middleware
 app.use((err, req, res, next) => {
@@ -55,7 +40,9 @@ app.use((err, req, res, next) => {
   res.status(500).json({ message: 'Something went wrong!' });
 });
 
-// Start server
+
+
+// Start server & connect MongoDB when run directly
 const PORT = process.env.PORT || 5000;
 
 app.get("/", (req, res) => {
@@ -66,9 +53,23 @@ app.get("/", (req, res) => {
   });
 });
 
+if (require.main === module) {
+  mongoose.connect(process.env.MONGO_URI)
+    .then(() => {
+      console.log('MongoDB connected');
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+      // Optional: Run seed script if specified
+      if (process.env.SEED_DATA === 'true') {
+        require('./scripts/seedData');
+      }
+    })
+    .catch(err => console.error('MongoDB connection error:', err));
+
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+module.exports = app;
 
 

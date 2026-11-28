@@ -4,14 +4,14 @@ const router = express.Router();
 const auth = require('../middleware/auth');
 const Journal = require('../models/Journal');
 const axios = require('axios');
+const { awardDailyJournal } = require('../services/moodCoinsService');
 
 // @route   GET api/journal
 // @desc    Get user's journal entries
 // @access  Private
 router.get('/', auth, async (req, res) => {
   try {
-    console.log('Authenticated user:', req.user);
-    const journals = await Journal.find({ user: req.user._id })
+    const journals = await Journal.find({ user: req.user.id })
       .sort({ createdAt: -1 });
 
     res.json(journals);
@@ -28,19 +28,25 @@ router.post('/', auth, async (req, res) => {
   try {
     const { title, content, isPrivate, tags } = req.body;
 
+    if (!title || !content) {
+      return res.status(400).json({ message: 'Title and content are required' });
+    }
+
     // Get mood analysis for journal content
     let mood = null;
 
-    try {
-      const response = await axios.post(`${process.env.AI_SERVICE_URL}/analyze-text`, {
-        text: content
-      }, {
-        headers: { 'Authorization': req.header('Authorization') }
-      });
+    if (process.env.AI_SERVICE_URL) {
+      try {
+        const response = await axios.post(`${process.env.AI_SERVICE_URL}/analyze-text`, {
+          text: content
+        }, {
+          headers: { 'Authorization': req.header('Authorization') }
+        });
 
-      mood = response.data.mood;
-    } catch (err) {
-      console.error('Error analyzing journal mood:', err);
+        mood = response.data.mood;
+      } catch (err) {
+        console.error('Error analyzing journal mood:', err);
+      }
     }
 
     // Create new journal entry
@@ -55,7 +61,24 @@ router.post('/', auth, async (req, res) => {
 
     const journal = await newJournal.save();
 
-    res.json(journal);
+    let moodCoins = null;
+    try {
+      const rewardResult = await awardDailyJournal(req.user.id);
+      moodCoins = {
+        awarded: rewardResult.awarded,
+        duplicate: rewardResult.duplicate,
+        amount: rewardResult.amount,
+        balance: rewardResult.wallet?.balance ?? 0,
+      };
+    } catch (rewardErr) {
+      console.error('Error awarding daily journal MoodCoins:', rewardErr);
+    }
+
+    const journalPayload = journal.toObject();
+    res.json({
+      ...journalPayload,
+      moodCoins,
+    });
   } catch (err) {
     console.error('Error creating journal entry:', err);
     res.status(500).json({ message: 'Error creating journal entry' });

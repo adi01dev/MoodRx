@@ -38,14 +38,21 @@ export function JournalEntry() {
     setIsLoading(true);
 
     try {
-      await api.post("/journal/", {
+      const response = await api.post("/journal/", {
         title,
         content,
       });
 
+      const moodCoins = response.data?.moodCoins;
+      if (moodCoins?.awarded) {
+        window.dispatchEvent(new Event("moodcoins:updated"));
+      }
+
       toast({
         title: "Journal entry saved",
-        description: "Your thoughts have been saved successfully.",
+        description: moodCoins?.awarded
+          ? `Your thoughts have been saved. You earned +${moodCoins.amount} MC!`
+          : "Your thoughts have been saved successfully.",
       });
 
       // Clear the form
@@ -85,7 +92,7 @@ export function JournalEntry() {
     }
 
     try {
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       const recognition = new SpeechRecognition();
       
       recognition.continuous = true;

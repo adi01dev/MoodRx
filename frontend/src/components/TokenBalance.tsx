@@ -1,56 +1,78 @@
-
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
-import { useToast } from "@/components/ui/use-toast";
-import { Coins, TrendingUp } from "lucide-react";
+import { Coins, TrendingUp, ShoppingBag, Flame } from "lucide-react";
 
-// filepath: TokenBalance.tsx
 interface TokenBalanceProps {
-  collapsed?: boolean; // Add this if you want to support the 'collapsed' prop
+  collapsed?: boolean;
   showDetails?: boolean;
+  refreshTrigger?: number;
 }
-interface TokenBalanceData {
+
+interface WalletData {
   balance: number;
-  lifetime: number;
+  lifetimeEarned: number;
+  lifetimeRedeemed: number;
+  claimedStreakMilestones?: number[];
+  streak?: {
+    count: number;
+    nextMilestone: number | null;
+    rewardCoins: number;
+    daysRemaining: number;
+  };
 }
 
-export function TokenBalance({ showDetails = false }: TokenBalanceProps) {
+export function TokenBalance({ showDetails = false, refreshTrigger = 0 }: TokenBalanceProps) {
   const [loading, setLoading] = useState(true);
-  const [tokenData, setTokenData] = useState<TokenBalanceData>({
+  const [walletData, setWalletData] = useState<WalletData>({
     balance: 0,
-    lifetime: 0
+    lifetimeEarned: 0,
+    lifetimeRedeemed: 0,
   });
-  const { toast } = useToast();
 
-  useEffect(() => {
-    fetchTokenBalance();
-  }, []);
-
-  const fetchTokenBalance = async () => {
+  const fetchWallet = useCallback(async () => {
     try {
       setLoading(true);
-      const response = await api.get('/tokens/balance');
-      setTokenData(response.data);
+      const response = await api.get("/rewards/wallet");
+      setWalletData({
+        balance: response.data.balance ?? 0,
+        lifetimeEarned: response.data.lifetimeEarned ?? 0,
+        lifetimeRedeemed: response.data.lifetimeRedeemed ?? 0,
+        claimedStreakMilestones: response.data.claimedStreakMilestones ?? [],
+        streak: response.data.streak,
+      });
     } catch (error) {
-      console.error('Error fetching token balance:', error);
-      // toast({
-      //   title: "Error",
-      //   description: "Could not load token balance",
-      //   variant: "destructive",
-      // });
+      console.error("Error fetching MoodCoins wallet:", error);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchWallet();
+  }, [fetchWallet, refreshTrigger]);
+
+  useEffect(() => {
+    const handleUpdated = () => {
+      fetchWallet();
+    };
+    window.addEventListener("moodcoins:updated", handleUpdated);
+    return () => window.removeEventListener("moodcoins:updated", handleUpdated);
+  }, [fetchWallet]);
 
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-xl flex items-center">
-          <Coins className="w-5 h-5 mr-2 text-wellness-yellow" />
-          Wellness Tokens
-        </CardTitle>
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-xl flex items-center">
+            <Coins className="w-5 h-5 mr-2 text-wellness-yellow" />
+            MoodCoins Wallet
+          </CardTitle>
+          <Badge variant="outline" className="bg-wellness-yellow/10 text-wellness-yellow-dark border-wellness-yellow/40">
+            MC
+          </Badge>
+        </div>
       </CardHeader>
       <CardContent>
         <div className="flex flex-col items-center justify-center py-2">
@@ -60,19 +82,50 @@ export function TokenBalance({ showDetails = false }: TokenBalanceProps) {
             </div>
           ) : (
             <>
-              <p className="text-3xl font-bold text-wellness-yellow-dark flex items-center">
-                {tokenData.balance} <span className="ml-1 text-sm text-gray-500">tokens</span>
+              <p className="text-3xl font-bold text-wellness-yellow-dark flex items-baseline">
+                {walletData.balance}
+                <span className="ml-1.5 text-sm font-medium text-gray-500">MC</span>
               </p>
-              
+
               {showDetails && (
-                <div className="mt-2 flex items-center text-sm text-gray-600">
-                  <TrendingUp className="w-4 h-4 mr-1" />
-                  <span>{tokenData.lifetime} lifetime tokens earned</span>
+                <div className="w-full grid grid-cols-2 gap-3 mt-4 pt-3 border-t border-gray-100">
+                  <div className="bg-wellness-green/10 rounded-md p-2.5 text-center">
+                    <div className="flex items-center justify-center text-xs text-gray-600 mb-0.5">
+                      <TrendingUp className="w-3.5 h-3.5 mr-1 text-wellness-green" />
+                      Lifetime Earned
+                    </div>
+                    <p className="font-semibold text-wellness-green-dark">
+                      {walletData.lifetimeEarned} MC
+                    </p>
+                  </div>
+                  <div className="bg-wellness-purple/10 rounded-md p-2.5 text-center">
+                    <div className="flex items-center justify-center text-xs text-gray-600 mb-0.5">
+                      <ShoppingBag className="w-3.5 h-3.5 mr-1 text-wellness-purple" />
+                      Lifetime Redeemed
+                    </div>
+                    <p className="font-semibold text-wellness-purple-dark">
+                      {walletData.lifetimeRedeemed} MC
+                    </p>
+                  </div>
                 </div>
               )}
-              
-              <p className="text-xs text-center mt-2 text-gray-500">
-                Earn tokens by maintaining streaks, completing recommendations, and participating in the community.
+
+              {showDetails && walletData.streak && (
+                <div className="w-full mt-3 bg-wellness-blue/10 rounded-md p-2.5 flex items-center justify-between text-xs text-gray-700">
+                  <span className="flex items-center font-medium">
+                    <Flame className="w-3.5 h-3.5 mr-1 text-orange-500" />
+                    Current Streak: {walletData.streak.count} day{walletData.streak.count !== 1 ? "s" : ""}
+                  </span>
+                  <span>
+                    {walletData.streak.nextMilestone
+                      ? `Next: ${walletData.streak.nextMilestone}d (+${walletData.streak.rewardCoins} MC)`
+                      : "All streak bonuses unlocked"}
+                  </span>
+                </div>
+              )}
+
+              <p className="text-xs text-center mt-3 text-gray-500">
+                Earn MoodCoins from daily journals, wellness games, eligible activities, and 5/10-day streaks.
               </p>
             </>
           )}

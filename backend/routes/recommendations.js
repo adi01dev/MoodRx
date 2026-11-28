@@ -3,8 +3,10 @@ const express = require('express');
 const router = express.Router();
 const auth = require('../middleware/auth');
 const Recommendation = require('../models/Recommendation');
-const User = require('../models/User');
-const Token = require('../models/Token');
+const {
+  isRecommendationEligibleForReward,
+  awardRecommendationActivity,
+} = require('../services/moodCoinsService');
 
 // @route   GET api/recommendations
 // @desc    Get user's recommendations
@@ -45,31 +47,7 @@ router.post('/feedback', auth, async (req, res) => {
       return res.status(404).json({ message: 'Recommendation not found' });
     }
     
-    // If the feedback was positive, award tokens
-    if (helpful) {
-      // Get user
-      const user = await User.findById(req.user.id);
-      
-      // Award tokens
-      const tokensToAward = 2;
-      user.tokens.balance += tokensToAward;
-      user.tokens.lifetime += tokensToAward;
-      user.tokens.lastUpdated = new Date();
-      
-      await user.save();
-      
-      // Create token transaction record
-      const newToken = new Token({
-        user: req.user.id,
-        amount: tokensToAward,
-        type: 'earned',
-        source: 'recommendation',
-        description: 'Provided feedback on recommendation'
-      });
-      
-      await newToken.save();
-    }
-    
+    // Feedback no longer awards unverified tokens indiscriminately
     res.json(recommendation);
   } catch (err) {
     console.error('Error submitting feedback:', err);
@@ -78,46 +56,66 @@ router.post('/feedback', auth, async (req, res) => {
 });
 
 // @route   PUT api/recommendations/:id/complete
-// @desc    Mark recommendation as completed
+// @desc    Mark recommendation as completed and award MoodCoins only for eligible wellness activities
 // @access  Private
 router.put('/:id/complete', auth, async (req, res) => {
   try {
-    const recommendation = await Recommendation.findOneAndUpdate(
-      { _id: req.params.id, user: req.user.id },
-      { isCompleted: true },
-      { new: true }
-    );
-    
-    if (!recommendation) {
+    const existing = await Recommendation.findOne({
+      _id: req.params.id,
+      user: req.user.id,
+    });
+
+    if (!existing) {
       return res.status(404).json({ message: 'Recommendation not found' });
     }
-    
-    // Award tokens for completing recommendation
-    const user = await User.findById(req.user.id);
-    
-    // Award tokens
-    const tokensToAward = 5;
-    user.tokens.balance += tokensToAward;
-    user.tokens.lifetime += tokensToAward;
-    user.tokens.lastUpdated = new Date();
-    
-    await user.save();
-    
-    // Create token transaction record
-    const newToken = new Token({
-      user: req.user.id,
-      amount: tokensToAward,
-      type: 'earned',
-      source: 'recommendation',
-      description: `Completed recommendation: ${recommendation.title || 'Wellness recommendation'}`
-    });
-    
-    await newToken.save();
-    
+
+    if (existing.isCompleted) {
+      return res.json({
+        recommendation: existing,
+        moodCoins: {
+          awarded: false,
+          duplicate: true,
+          amount: 0,
+          reason: 'Recommendation already completed',
+        },
+      });
+    }
+
+    const recommendation = await Recommendation.findOneAndUpdate(
+      { _id: req.params.id, user: req.user.id, isCompleted: false },
+      { $set: { isCompleted: true } },
+      { new: true }
+    );
+
+    if (!recommendation) {
+      return res.status(409).json({ message: 'Recommendation already completed' });
+    }
+
+    let moodCoins = {
+      awarded: false,
+      duplicate: false,
+      amount: 0,
+      reason: 'Not an eligible wellness activity for MoodCoins',
+    };
+
+    if (isRecommendationEligibleForReward(recommendation)) {
+      const rewardResult = await awardRecommendationActivity(req.user.id, recommendation);
+      moodCoins = {
+        awarded: rewardResult.awarded,
+        duplicate: rewardResult.duplicate,
+        amount: rewardResult.amount,
+        balance: rewardResult.wallet?.balance ?? 0,
+        reason: rewardResult.awarded
+          ? 'Completed eligible wellness activity'
+          : 'Daily activity reward already claimed today',
+      };
+    }
+
     res.json({
       recommendation,
-      tokensAwarded: tokensToAward,
-      newBalance: user.tokens.balance
+      moodCoins,
+      tokensAwarded: moodCoins.amount,
+      newBalance: moodCoins.balance,
     });
   } catch (err) {
     console.error('Error marking recommendation as completed:', err);
